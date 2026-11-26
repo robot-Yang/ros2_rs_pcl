@@ -120,6 +120,15 @@ install(TARGETS
   DESTINATION lib/${PROJECT_NAME}
 )
 
+# Install Python package
+ament_python_install_package(${PROJECT_NAME})
+
+# Install console scripts
+install(PROGRAMS
+  ros2_rs_pcl/rspcl_2Dfilter_node.py
+  DESTINATION lib/${PROJECT_NAME}
+)
+
 install(
   DIRECTORY launch/
   DESTINATION share/${PROJECT_NAME}/launch

@@ -9,7 +9,7 @@
 
   <!-- Build tools -->
   <buildtool_depend>ament_cmake</buildtool_depend>
-
+  <buildtool_depend>ament_cmake_python</buildtool_depend>
   <!-- Build dependencies -->
   <build_depend>rclcpp</build_depend>
   <build_depend>sensor_msgs</build_depend>
@@ -23,6 +23,7 @@
 
   <!-- Execution dependencies -->
   <exec_depend>rclcpp</exec_depend>
+  <exec_depend>rclpy</exec_depend>
   <exec_depend>sensor_msgs</exec_depend>
   <exec_depend>tf2</exec_depend>
   <exec_depend>tf2_ros</exec_depend>
