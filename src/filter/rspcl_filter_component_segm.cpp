@@ -41,6 +41,8 @@ RspclFilterComponent::RspclFilterComponent(const rclcpp::NodeOptions & options) 
   );
   publisher2_ = this->create_publisher<sensor_msgs::msg::PointCloud2>("/lidar_RAM_presegm", 10);
   publisher_ = this->create_publisher<sensor_msgs::msg::PointCloud2>("/lidar_RAM_segm", 10);
+  publisher3_ = this->create_publisher<sensor_msgs::msg::PointCloud2>("/lidar_RAM_wall", 10);
+
 }
 
 void RspclFilterComponent::timer_callback(const sensor_msgs::msg::PointCloud2::SharedPtr cloud_msg)
@@ -67,43 +69,45 @@ void RspclFilterComponent::timer_callback(const sensor_msgs::msg::PointCloud2::S
   pcl::PointCloud<pcl::PointXYZ>::Ptr pcl_cloud(new pcl::PointCloud<pcl::PointXYZ>);
   pcl::fromROSMsg(transformed_cloud, *pcl_cloud);
 
-  pcl::PointCloud<pcl::PointXYZ>::Ptr cloud_filtered(new pcl::PointCloud<pcl::PointXYZ>);
+  pcl::PointCloud<pcl::PointXYZ>::Ptr cloud_filtered_pass(new pcl::PointCloud<pcl::PointXYZ>);
+  pcl::PointCloud<pcl::PointXYZ>::Ptr cloud_filtered_wall(new pcl::PointCloud<pcl::PointXYZ>);
+  pcl::PointCloud<pcl::PointXYZ>::Ptr cloud_filtered_wall_neg(new pcl::PointCloud<pcl::PointXYZ>); 
   pcl::PointCloud<pcl::PointXYZ>::Ptr cloud_segmented(new pcl::PointCloud<pcl::PointXYZ>);
 
   // Example PassThrough filter on Z-axis
   pcl::PassThrough<pcl::PointXYZ> pass;
   pass.setInputCloud(pcl_cloud);
   pass.setFilterFieldName("z");
-  pass.setFilterLimits(-1.2 , 0.0);
+  pass.setFilterLimits(-1.5 , 0.0);
   //pass.setFilterLimits(-1.3, 0.8);  //Original limits
-  pass.filter(*cloud_filtered);
+  pass.filter(*cloud_filtered_pass);
 
 
   // Example PassThrough filter on X-axis
-  pass.setInputCloud(cloud_filtered);
-  pass.setFilterFieldName("y");
-  pass.setFilterLimits(-4.0, -0.6);
-  pass.filter(*cloud_filtered);
+  pass.setInputCloud(cloud_filtered_pass);
+  pass.setFilterFieldName("x");
+  pass.setFilterLimits(0.6, 4.0);
+  pass.filter(*cloud_filtered_pass);
 
   // Example PassThrough filter on Y-axis
-  pass.setInputCloud(cloud_filtered);
-  pass.setFilterFieldName("x");
-  pass.setFilterLimits(-1, 1);
-  pass.filter(*cloud_filtered);
+  pass.setInputCloud(cloud_filtered_pass);
+  pass.setFilterFieldName("y");
+  pass.setFilterLimits(-1.0, 1.0);
+  pass.filter(*cloud_filtered_pass);
   
 
   // // Example CropBox filter
   // pcl::CropBox<pcl::PointXYZ> crop;
-  // crop.setInputCloud(cloud_filtered);
+  // crop.setInputCloud(cloud_filtered_pass);
   // crop.setMin(Eigen::Vector4f(-0.3, -0.9, -1.4, 1.0));
   // crop.setMax(Eigen::Vector4f(0.3, 0.1, 1.0, 1.0));
   // crop.setNegative(true);
-  // crop.filter(*cloud_filtered);
+  // crop.filter(*cloud_filtered_pass);
 
 
   // Estimate normals
   pcl::NormalEstimation<pcl::PointXYZ, pcl::Normal> ne;
-  ne.setInputCloud(cloud_filtered);
+  ne.setInputCloud(cloud_filtered_pass);
   auto tree = std::make_shared<pcl::search::KdTree<pcl::PointXYZ>>();
   ne.setSearchMethod(tree);
   pcl::PointCloud<pcl::Normal>::Ptr cloud_normals(new pcl::PointCloud<pcl::Normal>);
@@ -121,7 +125,7 @@ void RspclFilterComponent::timer_callback(const sensor_msgs::msg::PointCloud2::S
   seg.setMethodType(pcl::SAC_RANSAC);
   seg.setMaxIterations(100);
   seg.setDistanceThreshold(0.05);
-  seg.setInputCloud(cloud_filtered);
+  seg.setInputCloud(cloud_filtered_pass);
   seg.setInputNormals(cloud_normals);
 
   // Reject planes at 45 deg Z axis or less
@@ -141,21 +145,25 @@ void RspclFilterComponent::timer_callback(const sensor_msgs::msg::PointCloud2::S
 
   // Remove nearly vertical plane points
   pcl::ExtractIndices<pcl::PointXYZ> extract;
-  extract.setInputCloud(cloud_filtered);
+  extract.setInputCloud(cloud_filtered_pass);
   extract.setIndices(inliers);
   extract.setNegative(true);
-  extract.filter(*cloud_filtered);
+  extract.filter(*cloud_filtered_wall);
+
+  extract.setNegative(false);
+  extract.filter(*cloud_filtered_wall_neg);
+
 
   // Horizontal planes segmentation
   //
   // Re-estimate normals
 
-  ne.setInputCloud(cloud_filtered);
+  ne.setInputCloud(cloud_filtered_wall);
   ne.compute(*cloud_normals);
 
 
   seg.setModelType(pcl::SACMODEL_PERPENDICULAR_PLANE);
-  seg.setInputCloud(cloud_filtered);
+  seg.setInputCloud(cloud_filtered_wall);
   seg.setInputNormals(cloud_normals);
 
   seg.setEpsAngle(pcl::deg2rad(10.0)); // 15 degree tolerance
@@ -169,7 +177,7 @@ void RspclFilterComponent::timer_callback(const sensor_msgs::msg::PointCloud2::S
   }
 
   // Extract only the horizontal plane points
-  extract.setInputCloud(cloud_filtered);
+  extract.setInputCloud(cloud_filtered_wall);
   extract.setIndices(inliers);
   extract.setNegative(false);
   extract.filter(*cloud_segmented);
@@ -188,7 +196,7 @@ void RspclFilterComponent::timer_callback(const sensor_msgs::msg::PointCloud2::S
 
   // Convert pre segmented pc back to ROS message
   sensor_msgs::msg::PointCloud2 sensor_msg;
-  pcl::toROSMsg(*cloud_filtered, sensor_msg);
+  pcl::toROSMsg(*cloud_filtered_pass, sensor_msg);
   sensor_msg.header.stamp = this->get_clock()->now();
   // Ensure the frame_id is now hesai_lidar
   sensor_msg.header.frame_id = "hesai_lidar";
@@ -196,15 +204,12 @@ void RspclFilterComponent::timer_callback(const sensor_msgs::msg::PointCloud2::S
   //RCLCPP_INFO(this->get_logger(), "Publishing filtered cloud in hesai_lidar frame");
   publisher2_->publish(sensor_msg);
 
-  // // Convert back to ROS message
-  // sensor_msgs::msg::PointCloud2 sensor_msg2;
-  // pcl::toROSMsg(*cloud_segmented, sensor_msg2);
-  // sensor_msg2.header.stamp = this->get_clock()->now();
-  // // Ensure the frame_id is now hesai_lidar
-  // sensor_msg2.header.frame_id = "hesai_lidar";
+  pcl::toROSMsg(*cloud_filtered_wall_neg, sensor_msg);
+  sensor_msg.header.stamp = this->get_clock()->now();
+  sensor_msg.header.frame_id = "hesai_lidar";
+  publisher3_->publish(sensor_msg);
 
-  // //RCLCPP_INFO(this->get_logger(), "Publishing filtered cloud in hesai_lidar frame");
-  // publisher_->publish(sensor_msg2);
+
 }
 
 

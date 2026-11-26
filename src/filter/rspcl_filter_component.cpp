@@ -43,9 +43,9 @@ void RspclFilterComponent::timer_callback(const sensor_msgs::msg::PointCloud2::S
   // Make sure we have transforms available before proceeding
   geometry_msgs::msg::TransformStamped transform_stamped;
   try {
-    // Lookup the transform from livox_lidar frame to hesai_lidar frame
+    // Lookup the transform from livox_lidar frame to base_link frame
     transform_stamped = tf_buffer_->lookupTransform(
-        "hesai_lidar",        // target frame
+        "base_link",        // target frame
         cloud_msg->header.frame_id, // source frame (likely "livox_lidar")
         tf2::TimePointZero);
   }
@@ -54,11 +54,11 @@ void RspclFilterComponent::timer_callback(const sensor_msgs::msg::PointCloud2::S
     return;
   }
 
-  // Transform the incoming point cloud to hesai_lidar frame
+  // Transform the incoming point cloud to base_link frame
   sensor_msgs::msg::PointCloud2 transformed_cloud;
   tf2::doTransform(*cloud_msg, transformed_cloud, transform_stamped);
 
-  // Now we have the cloud in hesai_lidar frame, proceed with filtering
+  // Now we have the cloud in base_link frame, proceed with filtering
   pcl::PointCloud<pcl::PointXYZ>::Ptr pcl_cloud(new pcl::PointCloud<pcl::PointXYZ>);
   pcl::fromROSMsg(transformed_cloud, *pcl_cloud);
 
@@ -68,22 +68,22 @@ void RspclFilterComponent::timer_callback(const sensor_msgs::msg::PointCloud2::S
   pcl::PassThrough<pcl::PointXYZ> pass;
   pass.setInputCloud(pcl_cloud);
   pass.setFilterFieldName("z");
-  pass.setFilterLimits(-1.35, -0.4);
+  pass.setFilterLimits(0.0 , 1.7);
   //pass.setFilterLimits(-1.3, 0.8);  //Original limits
   pass.filter(*cloud_filtered);
 
 
   // Example PassThrough filter on X-axis
   pass.setInputCloud(cloud_filtered);
-  pass.setFilterFieldName("y");
-  pass.setFilterLimits(-6.5, 1);
+  pass.setFilterFieldName("x");
+  pass.setFilterLimits(-4, 6.5);
   pass.filter(*cloud_filtered);
 
   // Example CropBox filter
   pcl::CropBox<pcl::PointXYZ> crop;
   crop.setInputCloud(cloud_filtered);
-  crop.setMin(Eigen::Vector4f(-0.3, -0.9, -1.4, 1.0));
-  crop.setMax(Eigen::Vector4f(0.3, 0.1, 1.0, 1.0));
+  crop.setMin(Eigen::Vector4f(-0.3, -0.4, 0.0, 1.0));
+  crop.setMax(Eigen::Vector4f(0.8, 0.4, 1.5, 1.0));
   crop.setNegative(true);
   crop.filter(*cloud_filtered);
 
@@ -91,10 +91,10 @@ void RspclFilterComponent::timer_callback(const sensor_msgs::msg::PointCloud2::S
   sensor_msgs::msg::PointCloud2 sensor_msg;
   pcl::toROSMsg(*cloud_filtered, sensor_msg);
   sensor_msg.header.stamp = this->get_clock()->now();
-  // Ensure the frame_id is now hesai_lidar
-  sensor_msg.header.frame_id = "hesai_lidar";
+  // Ensure the frame_id is now base_link
+  sensor_msg.header.frame_id = "base_link";
 
-  //RCLCPP_INFO(this->get_logger(), "Publishing filtered cloud in hesai_lidar frame");
+  //RCLCPP_INFO(this->get_logger(), "Publishing filtered cloud in base_link frame");
   publisher_->publish(sensor_msg);
 }
 

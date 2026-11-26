@@ -35,6 +35,7 @@ private:
 
   rclcpp::Publisher<sensor_msgs::msg::PointCloud2>::SharedPtr publisher_;
   rclcpp::Publisher<sensor_msgs::msg::PointCloud2>::SharedPtr publisher2_;
+  rclcpp::Publisher<sensor_msgs::msg::PointCloud2>::SharedPtr publisher3_;
   rclcpp::Subscription<sensor_msgs::msg::PointCloud2>::SharedPtr subscriber_;
   std::deque<std::pair<rclcpp::Time, pcl::PointCloud<pcl::PointXYZ>::Ptr>> plane_buffer_;
   rclcpp::Duration plane_memory_duration_{2, 0}; // 1 second
